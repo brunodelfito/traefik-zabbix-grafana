@@ -1,0 +1,301 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<zabbix_export>
+    <version>7.2</version>
+    <template_groups>
+        <template_group>
+            <uuid>7df96b18c230490a9a0a9e2307226338</uuid>
+            <name>Templates</name>
+        </template_group>
+    </template_groups>
+    <templates>
+        <template>
+            <uuid>f0baf30e19774f05a0e503c3b233bb58</uuid>
+            <template>Traefik-Prometheus-Metrics</template>
+            <name>Traefik-Prometheus-Metrics</name>
+            <groups>
+                <group>
+                    <name>Templates</name>
+                </group>
+            </groups>
+            <items>
+                <item>
+                    <uuid>8b4c1731dddb461abc971425ee7ba835</uuid>
+                    <name>Traefik Prometheus Metrics Raw</name>
+                    <type>HTTP_AGENT</type>
+                    <key>traefik.prometheus.metrics.raw</key>
+                    <value_type>TEXT</value_type>
+                    <url>{$URL_TRAEFIK_PROMETHEUS_METRICS}</url>
+                    <tags>
+                        <tag>
+                            <tag>traefik</tag>
+                            <value>Traefik Prometheus Metrics Raw</value>
+                        </tag>
+                    </tags>
+                </item>
+            </items>
+            <discovery_rules>
+                <discovery_rule>
+                    <uuid>a83f85ff8d06484db5ddca9d2329190d</uuid>
+                    <name>Traefik: Service Duration (le=1s) Discovery</name>
+                    <type>DEPENDENT</type>
+                    <key>traefik.service.duration.le1.discovery</key>
+                    <lifetime>30d</lifetime>
+                    <item_prototypes>
+                        <item_prototype>
+                            <uuid>c8a1ca05d8fb4f65a487d737780dd8fa</uuid>
+                            <name>Traefik: Req count (&lt;=1s) for &quot;{#SERVICE}&quot; [{#CODE} {#METHOD}] (second)</name>
+                            <type>DEPENDENT</type>
+                            <key>traefik.service.duration.le1.count[{#SERVICE},{#CODE},{#METHOD},{#PROTOCOL}.second]</key>
+                            <value_type>FLOAT</value_type>
+                            <units>requests/sec</units>
+                            <preprocessing>
+                                <step>
+                                    <type>JAVASCRIPT</type>
+                                    <parameters>
+                                        <parameter>// Script para extrair o VALOR do bucket le=5 específico
+
+try {
+    // Recebe as macros preenchidas para este item específico
+    var service = &quot;{#SERVICE}&quot;;
+    var code = &quot;{#CODE}&quot;;
+    var method = &quot;{#METHOD}&quot;;
+    var protocol = &quot;{#PROTOCOL}&quot;;
+
+    var lines = value.split('\n');
+    var metricPrefix = 'traefik_service_request_duration_seconds_bucket';
+
+    for (var i = 0; i &lt; lines.length; i++) {
+        var line = lines[i];
+
+        // 1. Procura pela linha exata que corresponde a TODOS os critérios
+        if (line.startsWith(metricPrefix) &amp;&amp;
+            line.includes('le=&quot;1&quot;') &amp;&amp;
+            line.includes('service=&quot;' + service + '&quot;') &amp;&amp;
+            line.includes('code=&quot;' + code + '&quot;') &amp;&amp;
+            line.includes('method=&quot;' + method + '&quot;') &amp;&amp;
+            line.includes('protocol=&quot;' + protocol + '&quot;')) 
+        {
+            // 2. Se a linha for encontrada, extrai o valor numérico
+            var parts = line.split(' ');
+            var metricValue = parts[parts.length - 1];
+            return metricValue;
+        }
+    }
+    // Se não encontrar, lança um erro para o item se tornar &quot;Not Supported&quot;
+    throw 'Metric with specified labels for le=1 not found.';
+} catch (e) {
+    Zabbix.log(4, 'Traefik duration le=5 value extraction failed for ' + &quot;{#SERVICE}&quot; + ': ' + e);
+    throw e;
+}</parameter>
+                                    </parameters>
+                                </step>
+                                <step>
+                                    <type>CHANGE_PER_SECOND</type>
+                                </step>
+                            </preprocessing>
+                            <master_item>
+                                <key>traefik.prometheus.metrics.raw</key>
+                            </master_item>
+                            <tags>
+                                <tag>
+                                    <tag>traefik</tag>
+                                    <value>Req count (&lt;=1s) (second)</value>
+                                </tag>
+                            </tags>
+                        </item_prototype>
+                    </item_prototypes>
+                    <master_item>
+                        <key>traefik.prometheus.metrics.raw</key>
+                    </master_item>
+                    <preprocessing>
+                        <step>
+                            <type>JAVASCRIPT</type>
+                            <parameters>
+                                <parameter>// Script para descobrir buckets de duração do Traefik com le=&quot;1&quot;
+
+try {
+    var lines = value.split('\n');
+    var discovered = {};
+    var result = [];
+
+    var metricPrefix = 'traefik_service_request_duration_seconds_bucket';
+    var requiredLabel = 'le=&quot;1&quot;';
+
+    for (var i = 0; i &lt; lines.length; i++) {
+        var line = lines[i];
+
+        // 1. Filtra apenas as linhas que começam com a métrica e contêm o label le=&quot;5&quot;
+        if (line.startsWith(metricPrefix) &amp;&amp; line.includes(requiredLabel)) {
+            var match = line.match(/\{([^}]+)\}/);
+
+            if (match) {
+                // 2. Extrai todos os labels da linha encontrada
+                var labels = match[1].split(',').reduce(function (acc, pair) {
+                    var parts = pair.split('=');
+                    acc[parts[0].trim()] = parts[1].trim().replace(/^&quot;|&quot;$/g, '');
+                    return acc;
+                }, {});
+
+                // Cria uma chave única para evitar duplicatas
+                var key = labels.service + labels.code + labels.method + labels.protocol;
+
+                if (!discovered[key]) {
+                    discovered[key] = true;
+                    // 3. Adiciona as macros ao resultado da descoberta
+                    result.push({
+                        &quot;{#SERVICE}&quot;: labels.service,
+                        &quot;{#CODE}&quot;: labels.code,
+                        &quot;{#METHOD}&quot;: labels.method,
+                        &quot;{#PROTOCOL}&quot;: labels.protocol
+                    });
+                }
+            }
+        }
+    }
+    return JSON.stringify({ &quot;data&quot;: result });
+} catch (e) {
+    Zabbix.log(4, 'Traefik duration le=5 discovery failed: ' + e);
+    return '{}';
+}</parameter>
+                            </parameters>
+                        </step>
+                    </preprocessing>
+                </discovery_rule>
+                <discovery_rule>
+                    <uuid>18abaa6b23344a17b6f0f54a3a332f72</uuid>
+                    <name>Traefik: Service Duration (le=5s) Discovery</name>
+                    <type>DEPENDENT</type>
+                    <key>traefik.service.duration.le5.discovery</key>
+                    <lifetime>30d</lifetime>
+                    <item_prototypes>
+                        <item_prototype>
+                            <uuid>b8451783ed8b46baa12031baef3b95bd</uuid>
+                            <name>Traefik: Req count (&lt;=5s) for &quot;{#SERVICE}&quot; [{#CODE} {#METHOD}] (second)</name>
+                            <type>DEPENDENT</type>
+                            <key>traefik.service.duration.le5.count[{#SERVICE},{#CODE},{#METHOD},{#PROTOCOL}.second]</key>
+                            <value_type>FLOAT</value_type>
+                            <units>requests/sec</units>
+                            <preprocessing>
+                                <step>
+                                    <type>JAVASCRIPT</type>
+                                    <parameters>
+                                        <parameter>// Script para extrair o VALOR do bucket le=5 específico
+
+try {
+    // Recebe as macros preenchidas para este item específico
+    var service = &quot;{#SERVICE}&quot;;
+    var code = &quot;{#CODE}&quot;;
+    var method = &quot;{#METHOD}&quot;;
+    var protocol = &quot;{#PROTOCOL}&quot;;
+
+    var lines = value.split('\n');
+    var metricPrefix = 'traefik_service_request_duration_seconds_bucket';
+
+    for (var i = 0; i &lt; lines.length; i++) {
+        var line = lines[i];
+
+        // 1. Procura pela linha exata que corresponde a TODOS os critérios
+        if (line.startsWith(metricPrefix) &amp;&amp;
+            line.includes('le=&quot;5&quot;') &amp;&amp;
+            line.includes('service=&quot;' + service + '&quot;') &amp;&amp;
+            line.includes('code=&quot;' + code + '&quot;') &amp;&amp;
+            line.includes('method=&quot;' + method + '&quot;') &amp;&amp;
+            line.includes('protocol=&quot;' + protocol + '&quot;')) 
+        {
+            // 2. Se a linha for encontrada, extrai o valor numérico
+            var parts = line.split(' ');
+            var metricValue = parts[parts.length - 1];
+            return metricValue;
+        }
+    }
+    // Se não encontrar, lança um erro para o item se tornar &quot;Not Supported&quot;
+    throw 'Metric with specified labels for le=5 not found.';
+} catch (e) {
+    Zabbix.log(4, 'Traefik duration le=5 value extraction failed for ' + &quot;{#SERVICE}&quot; + ': ' + e);
+    throw e;
+}</parameter>
+                                    </parameters>
+                                </step>
+                                <step>
+                                    <type>CHANGE_PER_SECOND</type>
+                                </step>
+                            </preprocessing>
+                            <master_item>
+                                <key>traefik.prometheus.metrics.raw</key>
+                            </master_item>
+                            <tags>
+                                <tag>
+                                    <tag>traefik</tag>
+                                    <value>Req count (&lt;=5s) (second)</value>
+                                </tag>
+                            </tags>
+                        </item_prototype>
+                    </item_prototypes>
+                    <master_item>
+                        <key>traefik.prometheus.metrics.raw</key>
+                    </master_item>
+                    <preprocessing>
+                        <step>
+                            <type>JAVASCRIPT</type>
+                            <parameters>
+                                <parameter>// Script para descobrir buckets de duração do Traefik com le=&quot;5&quot;
+
+try {
+    var lines = value.split('\n');
+    var discovered = {};
+    var result = [];
+
+    var metricPrefix = 'traefik_service_request_duration_seconds_bucket';
+    var requiredLabel = 'le=&quot;1&quot;';
+
+    for (var i = 0; i &lt; lines.length; i++) {
+        var line = lines[i];
+
+        // 1. Filtra apenas as linhas que começam com a métrica e contêm o label le=&quot;5&quot;
+        if (line.startsWith(metricPrefix) &amp;&amp; line.includes(requiredLabel)) {
+            var match = line.match(/\{([^}]+)\}/);
+
+            if (match) {
+                // 2. Extrai todos os labels da linha encontrada
+                var labels = match[1].split(',').reduce(function (acc, pair) {
+                    var parts = pair.split('=');
+                    acc[parts[0].trim()] = parts[1].trim().replace(/^&quot;|&quot;$/g, '');
+                    return acc;
+                }, {});
+
+                // Cria uma chave única para evitar duplicatas
+                var key = labels.service + labels.code + labels.method + labels.protocol;
+
+                if (!discovered[key]) {
+                    discovered[key] = true;
+                    // 3. Adiciona as macros ao resultado da descoberta
+                    result.push({
+                        &quot;{#SERVICE}&quot;: labels.service,
+                        &quot;{#CODE}&quot;: labels.code,
+                        &quot;{#METHOD}&quot;: labels.method,
+                        &quot;{#PROTOCOL}&quot;: labels.protocol
+                    });
+                }
+            }
+        }
+    }
+    return JSON.stringify({ &quot;data&quot;: result });
+} catch (e) {
+    Zabbix.log(4, 'Traefik duration le=5 discovery failed: ' + e);
+    return '{}';
+}</parameter>
+                            </parameters>
+                        </step>
+                    </preprocessing>
+                </discovery_rule>
+            </discovery_rules>
+            <macros>
+                <macro>
+                    <macro>{$URL_TRAEFIK_PROMETHEUS_METRICS}</macro>
+                    <value>https://traefik.local/metrics</value>
+                    <description>Link acess metrics traefik</description>
+                </macro>
+            </macros>
+        </template>
+    </templates>
+</zabbix_export>

@@ -1,0 +1,76 @@
+services:
+  traefik:
+    container_name: traefik
+    image: "traefik:v3.1.1"
+    restart: "unless-stopped"
+    ports:
+      - "80:80"
+      - "443:443" 
+    networks:
+      - "web"
+    volumes:
+      - "/var/run/docker.sock:/var/run/docker.sock"
+      - "./letsencrypt:/letsencrypt"
+    logging:
+      options:
+        max-size: "999m"
+        max-file: "1"
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 1g
+    environment:
+      - TZ=America/Sao_Paulo
+      - TRAEFIK_GLOBAL_CHECKNEWVERSION=false
+      - TRAEFIK_GLOBAL_SENDANONYMOUSUSAGE=false
+
+      # LOGGING
+      - TRAEFIK_LOG_LEVEL=DEBUG
+      - TRAEFIK_LOG_FORMAT=common
+      - TRAEFIK_LOG_NOCOLOR=true
+      
+      # ACCESS LOG
+      - TRAEFIK_ACCESSLOG=true
+      - TRAEFIK_ACCESSLOG_FORMAT=common
+      - TRAEFIK_ACCESSLOG_FIELDS_DEFAULTMODE=keep
+      - TRAEFIK_ACCESSLOG_BUFFERINGSIZE=100
+
+      # ENTRYPOINTS
+      - TRAEFIK_ENTRYPOINTS_web_ADDRESS=:80
+      - TRAEFIK_ENTRYPOINTS_websecure_ADDRESS=:443
+
+      # PROVIDERS
+      - TRAEFIK_PROVIDERS_DOCKER_ENDPOINT=unix:///var/run/docker.sock
+      - TRAEFIK_PROVIDERS_DOCKER_EXPOSEDBYDEFAULT=false
+      - TRAEFIK_PROVIDERS_DOCKER_WATCH=true
+      - TRAEFIK_PROVIDERS_PROVIDERSTHROTTLEDURATION=10s
+
+      # CERTIFICATES
+      - TRAEFIK_CERTIFICATESRESOLVERS_LETSENCRYPT_ACME_EMAIL=contato@gmail.com
+      - TRAEFIK_CERTIFICATESRESOLVERS_LETSENCRYPT_ACME_STORAGE=/letsencrypt/acme.json
+      - TRAEFIK_CERTIFICATESRESOLVERS_LETSENCRYPT_ACME_HTTPCHALLENGE_ENTRYPOINT=web
+
+
+      #Metricas
+      - TRAEFIK_METRICS_PROMETHEUS=true
+      - TRAEFIK_METRICS_PROMETHEUS_BUCKETS=1, 5
+      - TRAEFIK_PROVIDERS_DOCKER=true
+      - TRAEFIK_METRICS_PROMETHEUS_ENTRYPOINT=websecure
+      - TRAEFIK_METRICS_PROMETHEUS_ADDROUTERSLABELS=true
+
+    labels:
+      #Metricas
+      - "traefik.http.routers.prometheus.rule=Host(`metrics.traefik.local`)"
+      - "traefik.http.routers.prometheus.entrypoints=websecure"
+      - "traefik.http.routers.prometheus.service=prometheus@internal"
+      - "traefik.http.routers.prometheus.tls=true"  
+      - "traefik.http.routers.prometheus.tls.certresolver=letsencrypt"
+      #- "traefik.http.routers.prometheus.middlewares=metrics-auth"
+      #- "traefik.http.middlewares.metrics-auth.basicauth.users=traefik:$$apr1$$HASH"
+
+
+
+networks:
+  web:
+    external: true
